@@ -73,14 +73,16 @@ const analysisSchema = new mongoose.Schema(
             speedIndexMs: { type: Number, default: null },
             source: { type: String, default: "" },
         },
-        shareToken: { type: String, default: null },
+        // No default: MongoDB sparse/partial unique indexes still index an explicit null,
+        // so a default of null lets only one analysis exist without a share token.
+        shareToken: { type: String },
         errorMessage: { type: String, default: "" },
         status: { type: String, enum: ["pending", "processing", "completed", "failed"], default: "pending" },
     },
     { timestamps: true }
 );
 
-analysisSchema.index({ shareToken: 1 }, { unique: true, sparse: true });
+analysisSchema.index({ shareToken: 1 }, { unique: true, partialFilterExpression: { shareToken: { $type: "string" } } });
 analysisSchema.index({ userId: 1, createdAt: -1 });
 
 const analysisModel = mongoose.model("analysisModel", analysisSchema);
