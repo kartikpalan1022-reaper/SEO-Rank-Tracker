@@ -6,10 +6,22 @@ let connectionPromise = null;
 
 const connectDB = async () => {
     if (mongoose.connection.readyState === 1) return mongoose.connection;
-    if (connectionPromise) return connectionPromise;
 
     if (!process.env.MONGODB_URI) {
         throw new Error("MONGODB_URI is not set");
+    }
+
+    if (connectionPromise) {
+        // Wait for the connect that is already in progress.
+        try {
+            await connectionPromise;
+        } catch {
+            // The failing promise clears itself below. Try one new connect.
+        }
+        if (mongoose.connection.readyState === 1) return mongoose.connection;
+        // The cached promise is stale (for example the DB dropped during an idle period).
+        // Drop it and start a new connect.
+        connectionPromise = null;
     }
 
     connectionPromise = mongoose
@@ -21,5 +33,10 @@ const connectDB = async () => {
 
     return connectionPromise;
 };
+
+// When the connection drops, forget the cached promise so the next request reconnects.
+mongoose.connection.on("disconnected", () => {
+    connectionPromise = null;
+});
 
 export default connectDB;
