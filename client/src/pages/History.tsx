@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { Clock, Trash2, ExternalLink, Search, AlertCircle, Loader2, Filter, ArrowUpDown } from "lucide-react";
+import { Clock, Trash2, ExternalLink, Search, AlertCircle, Loader2, Filter, ArrowUpDown, Download } from "lucide-react";
 import ScoreGauge from "../components/ScoreGauge";
 import { useApp } from "../context/AppContext";
 
@@ -63,6 +63,30 @@ export default function History() {
         return "score-poor";
     };
 
+    const exportCsv = () => {
+        const header = ["URL", "Status", "Overall", "SEO", "Performance", "Accessibility", "Best Practices", "Date"];
+        const rows = processedData.map((a) => [
+            a.url,
+            a.status,
+            a.overallScore,
+            a.categories?.seo ?? "",
+            a.categories?.performance ?? "",
+            a.categories?.accessibility ?? "",
+            a.categories?.bestPractices ?? "",
+            new Date(a.createdAt).toISOString(),
+        ]);
+        const csv = [header, ...rows]
+            .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+            .join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "seo-analysis-history.csv";
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
     let processedData = [...analyses];
 
     if (searchQuery) {
@@ -101,9 +125,15 @@ export default function History() {
                         </h1>
                         <p className="text-muted-foreground text-sm mt-1">View and manage all your past SEO analyses.</p>
                     </div>
-                    <Link to="/analyze" className="bg-primary px-5 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity self-start" style={{ color: "var(--background)" }}>
-                        New Analysis
-                    </Link>
+                    <div className="flex items-center gap-2 self-start">
+                        <button onClick={exportCsv} disabled={processedData.length === 0} className="glass px-4 py-2.5 rounded-xl text-sm font-medium text-foreground flex items-center gap-2 hover:bg-muted/50 transition-all disabled:opacity-40">
+                            <Download size={16} />
+                            Export CSV
+                        </button>
+                        <Link to="/analyze" className="bg-primary px-5 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground hover:opacity-90 transition-opacity" style={{ color: "var(--background)" }}>
+                            New Analysis
+                        </Link>
+                    </div>
                 </div>
 
                 {/* Filters Row */}

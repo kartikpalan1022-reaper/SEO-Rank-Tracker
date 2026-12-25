@@ -56,8 +56,9 @@ export async function analyzeSeoData(scrapedData){
         Website URL: ${scrapedData.url}
         Load Time: ${scrapedData.loadTime}ms
         Status Code: ${scrapedData.statusCode}
-        Page Size: ${Math.round(scrapedData.pageSize / 1024)}KB
+        HTML Size (DOM text length, not network size): ${Math.round(scrapedData.pageSize / 1024)}KB
         Word Count: ${scrapedData.wordCount}
+        ${scrapedData.pageSpeed ? `REAL LIGHTHOUSE DATA (mobile): performance ${scrapedData.pageSpeed.performance}/100, accessibility ${scrapedData.pageSpeed.accessibility}/100, best practices ${scrapedData.pageSpeed.bestPractices}/100, LCP ${Math.round((scrapedData.pageSpeed.metrics.lcpMs || 0))}ms, CLS ${scrapedData.pageSpeed.metrics.cls ?? "n/a"}, TBT ${Math.round((scrapedData.pageSpeed.metrics.tbtMs || 0))}ms.` : "No real Lighthouse data. Your performance score is only an estimate from the page data above."}
 
         META DATA:
         - Title: "${scrapedData.metaData.title}" (${scrapedData.metaData.title.length} chars)
@@ -98,7 +99,7 @@ export async function analyzeSeoData(scrapedData){
         - H1: exactly 1 is ideal
         - Images: all should have alt text
         - Load time: <3s good, <5s ok, >5s poor
-        - Page size: <3MB good
+        - HTML size (DOM length): large values (>1MB) are a hint, not a network size
         - Must have viewport meta, charset, canonical
         - OG tags and Twitter cards are important
         - Internal linking is good for SEO

@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import ScoreGauge from "../components/ScoreGauge";
 import IssueCard from "../components/IssueCard";
-import { ArrowLeft, Globe, Clock, FileText, Image, Link2, Heading, Tag, AlertCircle, ExternalLink, Type, Search } from "lucide-react";
+import { ArrowLeft, Globe, Clock, FileText, Image, Link2, Heading, Tag, AlertCircle, ExternalLink, Type, Search, Download, Share2 } from "lucide-react";
+import toast from "react-hot-toast";
 import { useApp } from "../context/AppContext";
 
 interface AnalysisData {
@@ -53,22 +54,27 @@ interface AnalysisData {
     };
     keywords: { word: string; count: number; density: number }[];
     issues: { severity: string; category: string; message: string; recommendation: string }[];
+    errorMessage?: string;
+    labMetrics?: { lcpMs: number | null; cls: number | null; tbtMs: number | null; speedIndexMs: number | null; source: string };
 }
 
 export default function Report() { 
     const { api } = useApp();
-    const { id } = useParams();
+    const { id, token: shareToken } = useParams();
+    const isShared = Boolean(shareToken);
     const [analysis, setAnalysis] = useState<AnalysisData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [activeTab, setActiveTab] = useState("overview");
+    const [sharing, setSharing] = useState(false);
 
     const fetchAnalysis = async () => {
         try{
-            const res = await api.get(`/api/analysis/${id}`);
+            const res = isShared
+                ? await api.get(`/api/share/${shareToken}`)
+                : await api.get(`/api/analysis/${id}`);
             if(res.data.success){
                 if(res.data.analysis.status === "processing"){
-                    
                     // Poll for completion
                     setTimeout(fetchAnalysis,2000);
                     return
@@ -80,9 +86,34 @@ export default function Report() {
             }
         }
         catch{
-            setError("Failed to load analysis")
+            setError(isShared ? "This shared report does not exist or is not available" : "Failed to load analysis")
         }
         setLoading(false);
+    };
+
+    const shareReport = async () => {
+        if (!id || sharing) return;
+        setSharing(true);
+        try {
+            const res = await api.post(`/api/analysis/${id}/share`);
+            if (res.data.success) {
+                const url = `${window.location.origin}/share/${res.data.token}`;
+                try {
+                    await navigator.clipboard.writeText(url);
+                    toast.success("Share link copied to clipboard");
+                } catch {
+                    window.prompt("Copy this read-only link:", url);
+                }
+            }
+        } catch (err: unknown) {
+            const e = err as { response?: { data?: { message?: string } } };
+            toast.error(e.response?.data?.message || "Could not create share link");
+        }
+        setSharing(false);
+    };
+
+    const exportPdf = () => {
+        window.print();
     };
 
     const getScoreClass = (s: number) => {
@@ -140,7 +171,7 @@ export default function Report() {
                 <div className="text-center bg-card border border-border rounded-2xl p-10">
                     <AlertCircle size={48} className="mx-auto text-danger mb-4" />
                     <h2 className="text-xl font-bold text-foreground mb-2">Analysis Failed</h2>
-                    <p className="text-muted-foreground text-sm mb-6">The AI model might be down. Please try again later.</p>
+                    <p className="text-muted-foreground text-sm mb-6">{analysis.errorMessage || "The AI model might be down. Please try again later."}</p>
                     <Link to="/analyze" className="bg-primary px-5 py-2.5 rounded-xl text-sm font-semibold text-primary-foreground inline-block" style={{ color: "var(--background)" }}>
                         Try Again
                     </Link>
@@ -158,9 +189,9 @@ export default function Report() {
             <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
                 {/* Back + Header */}
                 <div className="mb-8">
-                    <Link to="/dashboard" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors">
+                    <Link to={isShared ? "/" : "/dashboard"} className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground mb-4 transition-colors no-print">
                         <ArrowLeft size={16} />
-                        Back to Dashboard
+                        {isShared ? "Back to Rank Pilot" : "Back to Dashboard"}
                     </Link>
                     <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                         <div className="flex-1 min-w-0">
@@ -174,6 +205,18 @@ export default function Report() {
                                     {new Date(analysis.createdAt).toLocaleDateString()} at {new Date(analysis.createdAt).toLocaleTimeString()}
                                 </span>
                             </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0 no-print">
+                            <button onClick={exportPdf} className="bg-card border border-border px-4 py-2.5 rounded-xl text-sm font-medium text-foreground flex items-center gap-2 hover:bg-muted/50 transition-all" title="Print or save as PDF">
+                                <Download size={16} />
+                                Export PDF
+                            </button>
+                            {!isShared && (
+                                <button onClick={shareReport} disabled={sharing} className="bg-primary px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 hover:opacity-90 transition-opacity disabled:opacity-50" style={{ color: "var(--background)" }} title="Create a read-only public link">
+                                    <Share2 size={16} />
+                                    {sharing ? "Creating..." : "Share"}
+                                </button>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -211,7 +254,7 @@ export default function Report() {
                                 </div>
                                 <div className="bg-muted/30 border border-border rounded-xl p-3 text-center">
                                     <p className="text-lg font-bold text-secondary">{Math.round(analysis.pageSize / 1024)}KB</p>
-                                    <p className="text-[10px] text-muted-foreground">Page Size</p>
+                                    <p className="text-[10px] text-muted-foreground" title="Size of the page HTML, not the network download size">HTML Size</p>
                                 </div>
                                 <div className="bg-muted/30 border border-border rounded-xl p-3 text-center">
                                     <p className="text-lg font-bold text-accent">{analysis.wordCount.toLocaleString()}</p>
@@ -223,7 +266,7 @@ export default function Report() {
                 </div>
 
                 {/* Tabs */}
-                <div className="flex gap-1 mb-6 overflow-x-auto pb-1" style={{ animationDelay: "200ms" }}>
+                <div className="flex gap-1 mb-6 overflow-x-auto pb-1 no-print" style={{ animationDelay: "200ms" }}>
                     {tabs.map((tab) => (
                         <button
                             key={tab.id}

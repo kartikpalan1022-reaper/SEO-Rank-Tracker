@@ -63,6 +63,8 @@ export default function Login({ state }: { state: string }) {
                                     <input
                                         type="text"
                                         required
+                                        minLength={2}
+                                        autoComplete="name"
                                         value={name}
                                         onChange={(e) => setName(e.target.value)}
                                         placeholder="Enter your name"
@@ -78,6 +80,7 @@ export default function Login({ state }: { state: string }) {
                                 <input
                                     type="email"
                                     required
+                                    autoComplete="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     placeholder="you@example.com"
@@ -93,12 +96,17 @@ export default function Login({ state }: { state: string }) {
                                 <input
                                     type="password"
                                     required
+                                    minLength={isLoginState ? undefined : 8}
+                                    autoComplete={isLoginState ? "current-password" : "new-password"}
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    placeholder="Enter your password"
+                                    placeholder={isLoginState ? "Enter your password" : "At least 8 characters"}
                                     className="w-full pl-11 pr-4 py-3 rounded-lg bg-muted/60 border border-border text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors text-sm"
                                 />
                             </div>
+                            {!isLoginState && (
+                                <p className="mt-1.5 text-xs text-muted-foreground">Use at least 8 characters.</p>
+                            )}
                         </label>
 
                         <button

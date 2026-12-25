@@ -6,7 +6,7 @@ The platform combines browser automation, AI-powered analysis, scheduled rank tr
 
 ## 🌐 Live Demo
 
-**Live Application:** https://seo-rank-tracker-front.vercel.app
+**Live Application:** https://seo-rank-tracker-iota-five.vercel.app
 
 ## ✨ Features
 
@@ -16,12 +16,16 @@ The platform combines browser automation, AI-powered analysis, scheduled rank tr
 - **Technical SEO Insights** — Analyze headings, internal and external links, images, missing alt text, page size, load time, and word count.
 - **Issue Detection & Recommendations** — Identify critical issues, warnings, and informational opportunities with AI-generated recommendations.
 - **Keyword Analysis** — Extract frequently used keywords and keyword density from page content.
-- **Google Rank Tracking** — Track a target domain's position for selected keywords.
+- **Google Rank Tracking** — Track a target domain's position for selected keywords, with country, language, and device options.
+- **Bulk Keyword Import** — Add many keywords for one URL at once.
 - **Competitor Insights** — Discover competing domains appearing in search results.
-- **Ranking History** — Store historical keyword positions and monitor changes over time.
-- **Scheduled Updates** — Automatically refresh keyword rankings using cron jobs.
-- **Secure Authentication** — JWT-based registration, login, protected routes, and user-specific data.
-- **Analysis History** — Search, review, and manage previous SEO audits.
+- **Ranking History** — Store historical keyword positions, view charts, and export CSV.
+- **Scheduled Updates** — Refresh keyword rankings daily with Vercel Cron (or a local cron job).
+- **Slack Rank Drop Alerts** — Get a Slack message when a keyword drops by your chosen number of positions.
+- **Secure Authentication** — JWT-based registration, login, httpOnly cookie, rate limits, and input validation.
+- **SEO Report Sharing** — Create a read-only public link for a report, and export reports as PDF.
+- **Plan Limits** — Free plan: 5 analyses per day, 10 tracked keywords, 10 keywords per bulk import.
+- **Analysis History** — Search, review, export CSV, and manage previous SEO audits.
 - **Responsive Dark UI** — Modern interface built with React and TypeScript.
 
 ## 📸 Screenshots
@@ -61,8 +65,11 @@ The platform combines browser automation, AI-powered analysis, scheduled rank tr
 | AI Analysis | Google Gemini API |
 | Browser Automation | Playwright |
 | Cloud Browser Infrastructure | Browserbase |
-| Rank Scheduling | node-cron |
-| HTTP Client | Axios |
+| Rank Search | SerpAPI (preferred) or Browserbase + Playwright fallback |
+| Rank Scheduling | Vercel Cron, node-cron (local) |
+| Performance Data | Google PageSpeed Insights (optional) |
+| Validation | Zod, express-rate-limit |
+| HTTP Client | Axios, native fetch |
 | UI Icons & Notifications | Lucide React, React Hot Toast |
 | Deployment | Vercel |
 
@@ -101,24 +108,26 @@ SEO-Rank-Tracker/
 │   ├── controller/
 │   ├── middleware/
 │   ├── models/
+│   ├── cron/
 │   ├── routes/
 │   ├── services/
 │   │   ├── geminiService.js
 │   │   ├── scraperService.js
 │   │   ├── rankTrackerService.js
-│   │   └── keywordTrackingService.js
+│   │   ├── keywordTrackingService.js
+│   │   ├── pageSpeedService.js
+│   │   ├── alertService.js
+│   │   └── usageService.js
+│   ├── tests/
+│   ├── utils/
+│   ├── .env.example
 │   ├── package.json
+│   ├── vercel.json
 │   └── server.js
 │
-├── screenshots/
-│   ├── home.png
-│   ├── dashboard.png
-│   ├── analyze.png
-│   ├── seo-report.png
-│   ├── rank-tracker.png
-│   └── history.png
-│
+├── .github/workflows/ci.yml
 ├── .gitignore
+├── LICENSE
 └── README.md
 ```
 
@@ -149,17 +158,26 @@ npm install
 
 ### 4. Configure environment variables
 
-Create a `.env` file inside the `server` directory:
+Create a `.env` file inside the `server` directory. See `server/.env.example`:
 
 ```env
 PORT=5000
 MONGODB_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-BROWSERBASE_API_KEY=your_browserbase_api_key
+JWT_SECRET=use_a_long_random_string
+FRONTEND_URL=http://localhost:5173
 GEMINI_API_KEY=your_gemini_api_key
+BROWSERBASE_API_KEY=your_browserbase_api_key
+SERPAPI_API_KEY=your_serpapi_key
+PAGESPEED_API_KEY=your_pagespeed_api_key
+CRON_SECRET=use_a_long_random_string
 ```
 
-Create a `.env` file inside the `client` directory:
+- `SERPAPI_API_KEY` (recommended): gets Google results from SerpAPI. Without it, rank checks fall back to Browserbase + Playwright.
+- `PAGESPEED_API_KEY` (optional): replaces guessed performance scores with real Lighthouse scores.
+- `CRON_SECRET`: protects `/api/cron/rank-tracking`. Vercel Cron sends it automatically as `Authorization: Bearer <CRON_SECRET>`.
+- `FRONTEND_URL`: comma-separated list of allowed frontend origins. Set it in production.
+
+Create a `.env` file inside the `client` directory (see `client/.env.example`):
 
 ```env
 VITE_BACKEND_URL=http://localhost:5000
@@ -194,9 +212,10 @@ The frontend will typically be available at `http://localhost:5173`.
 Rank Pilot uses JWT-based authentication:
 
 1. A user registers or logs in.
-2. The backend validates credentials and returns a JWT.
-3. The frontend stores the token and attaches it to protected API requests using the `Authorization: Bearer <token>` header.
+2. The backend validates credentials and sets the JWT in an httpOnly cookie (valid for 1 day). It also returns the token; the frontend keeps it in memory only, not in localStorage.
+3. Protected API requests send the cookie, or the `Authorization: Bearer <token>` header.
 4. Authentication middleware verifies the token and makes user-specific data available to protected routes.
+5. On logout, the cookie is cleared. An expired token sends the user back to login.
 
 ## 🤖 AI-Powered SEO Analysis
 
@@ -236,16 +255,26 @@ The scraper uses Browserbase and Playwright to load websites in a remote browser
 
 ## 📈 Keyword Rank Tracking
 
-Users can track a keyword against a target domain. The rank tracking engine:
+Users can track a keyword against a target domain, country, language, and device. The rank tracking engine:
 
-- Searches Google result pages.
-- Extracts organic result URLs, domains, titles, and snippets.
-- Detects the target domain's ranking position.
+- Gets Google results from SerpAPI when `SERPAPI_API_KEY` is set. Otherwise it uses Browserbase + Playwright.
+- Extracts organic result URLs, domains, titles, and snippets. Ads are skipped.
+- Detects the target domain's position (exact domain or its subdomains).
 - Records the search-result page where the target was found.
 - Identifies competing domains.
 - Saves ranking history and position changes.
 - Tracks the best recorded position.
-- Refreshes keyword data automatically through scheduled cron jobs.
+- Keeps the last known position when a check fails, and saves the error.
+- Sends a Slack alert when a keyword drops by the user's threshold.
+- Refreshes keyword data daily at 06:00 UTC.
+
+### Daily rank checks
+
+- **Vercel:** `server/vercel.json` defines a cron job at `0 6 * * *` that calls `GET /api/cron/rank-tracking`. Set `CRON_SECRET` in Vercel. Vercel sends it as `Authorization: Bearer <CRON_SECRET>`.
+- **Other hosts:** schedule a daily job that sends `POST /api/cron/rank-tracking` with the header `x-cron-secret: <CRON_SECRET>`.
+- **Local development:** node-cron runs inside the server. Set `DISABLE_CRON=true` to turn it off.
+
+A cron run stops after about 45 seconds to fit serverless limits. Remaining keywords are checked in the next run.
 
 ## 🗃️ Data Models
 
@@ -262,11 +291,14 @@ MongoDB and Mongoose provide persistent storage and schema-based data modeling.
 
 ## 🔒 Security Notes
 
-- Passwords should always be hashed before storage.
+- Passwords are hashed with bcrypt. Password hashes are never sent to the client.
 - JWT secrets and API keys must remain in environment variables.
-- `.env` files must be excluded through `.gitignore`.
-- Production deployments should restrict CORS to trusted frontend origins.
-- API inputs should be validated before scraping or processing.
+- `.env` files are excluded through `.gitignore`.
+- Set `FRONTEND_URL` in production to restrict CORS to your frontend origin(s).
+- All API inputs are validated with Zod. Auth, work, and general endpoints have rate limits.
+- Helmet sets security headers. JSON bodies are limited to 100 KB.
+- Website analysis and keyword URLs must be public http/https URLs. Private IPs, localhost, and internal hosts are blocked.
+- Slack webhook URLs must start with `https://hooks.slack.com/`.
 
 Recommended `.gitignore` entries:
 
@@ -281,15 +313,14 @@ dist/
 
 Potential enhancements include:
 
-- Google Search Console integration
-- Lighthouse or PageSpeed Insights integration
-- PDF report exports
+Done: PageSpeed Insights integration, PDF report export, Slack rank drop alerts, multi-device tracking, country and language rank tracking, shared read-only reports, plan limits.
+
+Still open:
+
+- Google Search Console integration (OAuth)
 - Email notifications for major ranking changes
-- Advanced charts for keyword history
-- Multi-device SERP tracking
-- Country and language-specific rank tracking
-- Team workspaces and shared reports
-- Subscription plans with expanded usage limits
+- Team workspaces
+- Paid billing for the Pro plan
 
 ## 👨‍💻 Author
 
@@ -299,7 +330,7 @@ GitHub: https://github.com/kartikpalan1022-reaper
 
 ## 📄 License
 
-This project is available under the terms specified in the repository's `LICENSE.md` file.
+This project is available under the MIT License. See the root `LICENSE` file.
 
 ---
 

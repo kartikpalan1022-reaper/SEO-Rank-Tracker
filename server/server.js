@@ -1,29 +1,75 @@
-import express from 'express';
-import cors from 'cors';
-import 'dotenv/config'
-import connectDB from './config/db.js';
-import authRouter from './routes/authRoutes.js';
-import rankRouter from './routes/rankRoutes.js';
-import analysisRouter from './routes/analysisRoutes.js';
-import { startRankTrackingCron } from './cron/rankTrackingCron.js';
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import cookieParser from "cookie-parser";
+import mongoose from "mongoose";
+import "dotenv/config";
+import connectDB from "./config/db.js";
+import authRouter from "./routes/authRoutes.js";
+import rankRouter from "./routes/rankRoutes.js";
+import analysisRouter from "./routes/analysisRoutes.js";
+import cronRouter from "./routes/cronRoutes.js";
+import shareRouter from "./routes/shareRoutes.js";
+import { startRankTrackingCron } from "./cron/rankTrackingCron.js";
+import { apiLimiter } from "./middleware/rateLimit.js";
+import { errorHandler, notFound } from "./middleware/errorHandler.js";
 
+connectDB().catch((error) => console.error("MongoDB connection error:", error.message));
 
-connectDB()
 const app = express();
 
+// Needed on Vercel so rate limits see the real client IP.
+app.set("trust proxy", 1);
 
-app.use(cors())
-app.use(express.json())
+// Allow only the listed frontend origins. If FRONTEND_URL is missing, allow any origin
+// (still with credentials) so local setups keep working.
+const allowedOrigins = (process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-app.get('/',(req,res)=>res.send("Server is running"));
-app.use('/api/auth',authRouter)
-app.use('/api/rank',rankRouter)
-app.use('/api/analysis',analysisRouter)
+app.use(helmet());
+app.use(
+    cors({
+        origin: (origin, callback) => {
+            if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+            return callback(null, false);
+        },
+        credentials: true,
+    })
+);
+app.use(express.json({ limit: "100kb" }));
+app.use(cookieParser());
 
-// Start CRON jobs
+app.get("/", (req, res) => res.send("Server is running"));
+app.get("/api/health", (req, res) => {
+    const dbUp = mongoose.connection.readyState === 1;
+    res.status(dbUp ? 200 : 503).json({
+        success: dbUp,
+        status: dbUp ? "ok" : "degraded",
+        db: dbUp ? "connected" : "disconnected",
+    });
+});
+
+app.use("/api", apiLimiter);
+app.use("/api/auth", authRouter);
+app.use("/api/rank", rankRouter);
+app.use("/api/analysis", analysisRouter);
+app.use("/api/cron", cronRouter);
+app.use("/api/share", shareRouter);
+
+app.use(notFound);
+app.use(errorHandler);
+
+// Start local cron only. In serverless mode the cron route is used.
 startRankTrackingCron();
 
 const PORT = process.env.PORT || 5000;
 
+if (!process.env.VERCEL) {
+    app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+}
 
-app.listen(PORT,()=> console.log(`Server running on port ${PORT}`))
+export default app;

@@ -1,128 +1,145 @@
+/* eslint-disable react-refresh/only-export-components */
 import type { AxiosInstance } from "axios";
 import axios from "axios";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-interface User{
-    id: string;
+export interface User {
+    _id: string;
     name: string;
     email: string;
     plan: string;
     analysisCount?: number;
+    lastAnalysisDate?: string | null;
+    slackAlertsEnabled?: boolean;
+    alertThreshold?: number;
 }
 
-
-interface AppContextType{
+interface AppContextType {
     user: User | null;
     token: string | null;
     loading: boolean;
     api: AxiosInstance;
-    login:(email: string, password: string)=> Promise<{success: boolean, message?: string}>;
-    register:(name: string, email: string, password: string)=> Promise<{success: boolean, message?: string}>;
-    logout: ()=> void;
+    login: (email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+    register: (name: string, email: string, password: string) => Promise<{ success: boolean; message?: string }>;
+    logout: () => Promise<void>;
+    refreshUser: () => Promise<void>;
+    setUser: (user: User | null) => void;
 }
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000"
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:5000";
 
-const AppContext = createContext<AppContextType | undefined >(undefined);
+// The token stays in memory only. The server also sets an httpOnly cookie.
+let authToken: string | null = null;
 
+const AppContext = createContext<AppContextType | undefined>(undefined);
 
-export function AppProvider({children}:{children: ReactNode}){
+export function AppProvider({ children }: { children: ReactNode }) {
+    const [user, setUser] = useState<User | null>(null);
+    const [token, setToken] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
 
+    // Create the axios instance once. Interceptors read the in-memory token at call time.
+    const [api] = useState<AxiosInstance>(() => {
+        const instance = axios.create({ baseURL: BACKEND_URL, withCredentials: true });
 
-
-    const [user,setUser] = useState<User | null>(null);
-    const [token,setToken] = useState<string | null>(localStorage.getItem("token"));
-    const [loading,setLoading] = useState(true);
-
-    // Axios instance with auth header 
-    const api = axios.create({
-        baseURL : BACKEND_URL,
-    })
-
-    // Update axios headers when token changes 
-    api.interceptors.request.use((config)=>{
-        const token = localStorage.getItem("token");
-
-        if(token){
-            config.headers.Authorization = `Bearer ${token}`
-        }
-
-        return config;
-    })
-
-    const loadUser = async ()=>{
-        if(!token){
-            setLoading(false);
-            return;
-        }
-        try{
-            const { data } = await api.get('/api/auth/user');
-            if(data.success){
-                setUser(data.user)
+        instance.interceptors.request.use((config) => {
+            if (authToken) {
+                config.headers.Authorization = `Bearer ${authToken}`;
             }
-        }
-        catch(error){
-            localStorage.removeItem("token");
+            return config;
+        });
+
+        instance.interceptors.response.use(
+            (response) => response,
+            (error) => {
+                const status = error.response?.status;
+                const url: string = error.config?.url || "";
+                const isAuthCall = url.includes("/api/auth/login") || url.includes("/api/auth/register");
+                // Token expired or removed: send the user back to login.
+                if (status === 401 && !isAuthCall) {
+                    authToken = null;
+                    setToken(null);
+                    setUser(null);
+                }
+                return Promise.reject(error);
+            }
+        );
+
+        return instance;
+    });
+
+    const loadUser = async () => {
+        try {
+            const { data } = await api.get("/api/auth/user");
+            if (data.success) setUser(data.user);
+            else setUser(null);
+        } catch {
+            authToken = null;
             setToken(null);
             setUser(null);
         }
         setLoading(false);
-    }
+    };
 
-    useEffect(()=>{
-        loadUser()
-    },[])
+    useEffect(() => {
+        (async () => await loadUser())();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
-
-    const login = async (email:string, password:string)=>{
-        try{
-            const res = await axios.post(`${BACKEND_URL}/api/auth/login`,{email,password});
-            if(res.data.success){
+    const login = async (email: string, password: string) => {
+        try {
+            const res = await axios.post(`${BACKEND_URL}/api/auth/login`, { email, password }, { withCredentials: true });
+            if (res.data.success) {
+                authToken = res.data.token;
                 setToken(res.data.token);
                 setUser(res.data.user);
-                localStorage.setItem("token",res.data.token);
-                return { success:true }
+                return { success: true };
             }
-            return { success:false, message: res.data.message };
+            return { success: false, message: res.data.message };
+        } catch (error) {
+            const err = error as { response?: { data?: { message?: string } } };
+            return { success: false, message: err.response?.data?.message || "Login Failed" };
         }
-        catch(error: any){
-            return { success:false, message: error.response?.data?.message || "Login Failed"}
-        }
-    }
+    };
 
-    const register = async (name:string , email:string, password:string )=>{
-        try{
-            const res = await axios.post(`${BACKEND_URL}/api/auth/register`,{name, email,password});
-            if(res.data.success){
+    const register = async (name: string, email: string, password: string) => {
+        try {
+            const res = await axios.post(
+                `${BACKEND_URL}/api/auth/register`,
+                { name, email, password },
+                { withCredentials: true }
+            );
+            if (res.data.success) {
+                authToken = res.data.token;
                 setToken(res.data.token);
                 setUser(res.data.user);
-                localStorage.setItem("token",res.data.token);
-                return { success:true }
+                return { success: true };
             }
-            return { success:false, message: res.data.message };
+            return { success: false, message: res.data.message };
+        } catch (error) {
+            const err = error as { response?: { data?: { message?: string } } };
+            return { success: false, message: err.response?.data?.message || "Registration Failed" };
         }
-        catch(error: any){
-            return { success:false, message: error.response?.data?.message || "Registration Failed"}
-        }
-    }
+    };
 
-    const logout = async ()=>{
+    const logout = async () => {
+        try {
+            await api.post("/api/auth/logout");
+        } catch {
+            // ignore network errors on logout
+        }
+        authToken = null;
         setToken(null);
         setUser(null);
-        localStorage.removeItem("token")
-    }
+    };
 
-    const value = { user, token, loading, api, login, register, logout}
+    const value: AppContextType = { user, token, loading, api, login, register, logout, refreshUser: loadUser, setUser };
 
-    return <AppContext.Provider value={value}>
-        {children}
-    </AppContext.Provider>
-
+    return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 
-
-export function useApp(){
+export function useApp() {
     const context = useContext(AppContext);
-    if(!context) throw new Error("useApp must be used within AppProvider");
+    if (!context) throw new Error("useApp must be used within AppProvider");
     return context;
 }

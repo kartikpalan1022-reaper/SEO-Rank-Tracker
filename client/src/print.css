@@ -1,0 +1,24 @@
+/* Export a page as PDF from the browser print dialog. */
+@media print {
+    nav,
+    .no-print {
+        display: none !important;
+    }
+
+    html,
+    body {
+        background: #ffffff !important;
+        color: #000000 !important;
+    }
+
+    .min-h-screen {
+        min-height: 0 !important;
+        padding-top: 0 !important;
+    }
+
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        box-shadow: none !important;
+    }
+}

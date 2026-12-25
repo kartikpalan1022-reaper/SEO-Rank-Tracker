@@ -45,6 +45,8 @@ export default function Dashboard() {
         }
     };
 
+    const usedToday = user?.lastAnalysisDate && new Date(user.lastAnalysisDate).toDateString() === new Date().toDateString() ? user.analysisCount || 0 : 0;
+    const scansLeft = Math.max(0, 5 - usedToday);
     const completedAnalyses = analyses.filter((a) => a.status === "completed");
     const avgScore = completedAnalyses.length ? Math.round(completedAnalyses.reduce((sum, a) => sum + a.overallScore, 0) / completedAnalyses.length) : 0;
     // const totalIssues = completedAnalyses.length;
@@ -109,7 +111,7 @@ export default function Dashboard() {
                             <BarChart3Icon size={22} />
                         </div>
                         <div>
-                            <p className="text-2xl font-bold text-foreground">{user?.plan === "free" ? `${5 - (user?.analysisCount || 0)}` : "∞"}</p>
+                            <p className="text-2xl font-bold text-foreground">{user?.plan === "free" ? `${scansLeft}` : "∞"}</p>
                             <p className="text-xs text-muted-foreground">Scans Left Today</p>
                         </div>
                     </div>

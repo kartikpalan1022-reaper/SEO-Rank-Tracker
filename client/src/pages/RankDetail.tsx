@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, Target, Globe, Clock, TrendingUp, TrendingDown, Minus, RefreshCw, AlertCircle, ExternalLink, Trophy, Users, Calendar, Loader2 } from "lucide-react";
+import { ArrowLeft, Target, Globe, Clock, TrendingUp, TrendingDown, Minus, RefreshCw, AlertCircle, ExternalLink, Trophy, Users, Calendar, Loader2, Download } from "lucide-react";
 import { useApp } from "../context/AppContext";
 
 interface RankHistoryEntry {
@@ -33,7 +33,11 @@ interface TrackingData {
     competitors: Competitor[];
     active: boolean;
     lastChecked: string | null;
+    lastError?: string;
     status: string;
+    country?: string;
+    language?: string;
+    device?: string;
     createdAt: string;
 }
 
@@ -230,6 +234,30 @@ export default function RankDetail() {
         return { icon: <Minus size={16} />, text: "—", class: "text-muted-foreground" };
     };
 
+    const exportHistoryCsv = () => {
+        if (!tracking) return;
+        const header = ["Date", "Position", "Page", "Title", "Snippet"];
+        const rows = [...tracking.rankHistory]
+            .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())
+            .map((h) => [
+                new Date(h.date).toISOString().slice(0, 10),
+                h.position ?? "Not ranked",
+                h.page ?? "",
+                h.title || "",
+                h.snippet || ""
+            ]);
+        const csv = [header, ...rows]
+            .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+            .join("\n");
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `rank-history-${tracking.keyword.replace(/[^a-z0-9]+/gi, "-")}.csv`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
     const getPositionColor = (pos: number | null) => {
         if (pos === null) return "text-muted-foreground";
         if (pos <= 3) return "text-emerald-500";
@@ -297,12 +325,22 @@ export default function RankDetail() {
                                 <a href={tracking.url} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline flex items-center gap-1">
                                     Visit <ExternalLink size={12} />
                                 </a>
+                                <span className="text-xs text-muted-foreground uppercase">{tracking.country || "us"} · {tracking.language || "en"} · {tracking.device || "desktop"}</span>
                             </div>
+                            {tracking.status === "failed" && tracking.lastError && (
+                                <p className="mt-2 text-xs text-danger">Last check failed: {tracking.lastError}</p>
+                            )}
                         </div>
-                        <button onClick={handleRefresh} disabled={refreshing || tracking.status === "checking"} className="glass px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-muted/50 transition-all disabled:opacity-50 self-start text-foreground">
-                            <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
-                            Refresh Now
-                        </button>
+                        <div className="flex items-center gap-2 self-start">
+                            <button onClick={exportHistoryCsv} className="glass px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-muted/50 transition-all text-foreground" title="Export ranking history as CSV">
+                                <Download size={16} />
+                                Export CSV
+                            </button>
+                            <button onClick={handleRefresh} disabled={refreshing || tracking.status === "checking"} className="glass px-4 py-2.5 rounded-xl text-sm font-medium flex items-center gap-2 hover:bg-muted/50 transition-all disabled:opacity-50 text-foreground">
+                                <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+                                Refresh Now
+                            </button>
+                        </div>
                     </div>
                 </div>
 

@@ -9,19 +9,18 @@ import Report from "./pages/Report";
 import History from "./pages/History";
 import RankTracker from "./pages/RankTracker";
 import RankDetail from "./pages/RankDetail";
+import NotFound from "./pages/NotFound";
 import { Toaster } from "react-hot-toast";
 import { useApp } from "./context/AppContext";
 import Loading from "./components/Loading";
 
 export default function App() {
-   
-
-    const { user, loading } =  useApp()
+    const { user, loading } = useApp();
     const location = useLocation();
 
     const hideNavbar = ["/login", "/register"].includes(location.pathname);
 
-    if(loading) return <Loading />
+    if (loading) return <Loading />;
 
     return (
         <>
@@ -29,8 +28,10 @@ export default function App() {
             {!hideNavbar && <Navbar />}
             <Routes>
                 <Route path="/" element={<Home />} />
-                <Route path="/login" element={ user ? <Navigate to="/dashboard" replace /> : <Login state="login" />} />
-                <Route path="/register" element={  user ? <Navigate to="/dashboard" replace /> : <Login state="register" />} />
+                <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <Login state="login" />} />
+                <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <Login state="register" />} />
+                {/* Public read-only report link */}
+                <Route path="/share/:token" element={<Report />} />
                 <Route element={<ProtectedRoute />}>
                     <Route path="/dashboard" element={<Dashboard />} />
                     <Route path="/analyze" element={<Analyze />} />
@@ -39,6 +40,7 @@ export default function App() {
                     <Route path="/rank-tracker" element={<RankTracker />} />
                     <Route path="/rank/:id" element={<RankDetail />} />
                 </Route>
+                <Route path="*" element={<NotFound />} />
             </Routes>
         </>
     );
