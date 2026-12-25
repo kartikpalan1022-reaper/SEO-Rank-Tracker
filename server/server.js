@@ -18,6 +18,18 @@ connectDB().catch((error) => console.error("MongoDB connection error:", error.me
 
 const app = express();
 
+// Wait for the DB connection before any API handler runs (serverless cold starts).
+app.use("/api", async (req, res, next) => {
+    if (req.path === "/health") return next();
+    try {
+        await connectDB();
+        next();
+    } catch (error) {
+        console.error("MongoDB connection error:", error.message);
+        res.status(503).json({ success: false, message: "Database is not available" });
+    }
+});
+
 // Needed on Vercel so rate limits see the real client IP.
 app.set("trust proxy", 1);
 
@@ -44,12 +56,19 @@ app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
 app.get("/", (req, res) => res.send("Server is running"));
-app.get("/api/health", (req, res) => {
+app.get("/api/health", async (req, res) => {
+    let dbError = null;
+    try {
+        await connectDB();
+    } catch (error) {
+        dbError = error.message;
+    }
     const dbUp = mongoose.connection.readyState === 1;
     res.status(dbUp ? 200 : 503).json({
         success: dbUp,
         status: dbUp ? "ok" : "degraded",
         db: dbUp ? "connected" : "disconnected",
+        ...(dbUp ? {} : { error: dbError || "Database is not connected" }),
     });
 });
 
