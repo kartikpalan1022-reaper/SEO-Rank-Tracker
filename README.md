@@ -6,7 +6,9 @@ The platform combines browser automation, AI-powered analysis, scheduled rank tr
 
 ## 🌐 Live Demo
 
-**Live Application:** https://seo-rank-tracker-iota-five.vercel.app
+**Live Application:** https://seo-rank-tracker-front.vercel.app
+
+**Backend API:** https://seo-rank-tracker-iota-five.vercel.app
 
 ## ✨ Features
 
